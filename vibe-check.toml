@@ -1,0 +1,41 @@
+# vibe-check configuration. Every key is documented by `vibe-check schema`.
+#
+# A non-required side-by-side trial of vibe-check v0.2.0-rc.1, mirroring what ci.yml checks.
+version = 1
+
+# The fuzz workspace (nightly, run weekly by scheduled.yml) and the fixture crates that must fail
+# clippy and cargo-deny on purpose (`cargo xtask fixture`) are not checked as ordinary workspaces.
+ignore-paths = ["fuzz", "tests/fixtures"]
+
+[rust]
+fmt = true
+clippy = true
+# `mise run test`: nextest, then the doctests, every feature.
+test = "nextest"
+features = "all"
+# `mise run doc`.
+docs = true
+# `mise run deny`: `cargo deny --all-features check`.
+deny = true
+advisories = true
+# `mise run msrv` (freeze tier).
+msrv = true
+# release-plz's `semver_check` only reports against crates.io; it does not gate.
+semver = false
+powerset = false
+unused-deps = false
+
+[repo]
+# cog.toml: Conventional Commits.
+commits = "conventional"
+actions = ["actionlint", "zizmor"]
+shell = ["shellcheck"]
+toml = "taplo"
+typos = true
+# ci.yml scans advisories with cargo-deny only.
+deps = "none"
+
+# `mise run gen:windows-zones:check` (release tier).
+[[repo.freshness]]
+name = "windows-zones"
+command = ["cargo", "xtask", "gen-windows-zones"]
