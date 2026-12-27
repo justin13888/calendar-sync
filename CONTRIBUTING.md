@@ -149,11 +149,11 @@ Do not silence the purity lints in library code. A test that reads fixture files
 
 ## Releasing
 
-Releases are automated by [release-plz](https://release-plz.dev/), configured in `release-plz.toml` and run by `.github/workflows/release-plz.yml` on every push to `master`. The release pull request is opened with a maintainer's personal access token, and crates publish through crates.io trusted publishing with no stored registry token (see [Maintainer setup](#maintainer-setup)).
+Releases are automated by [release-plz](https://release-plz.dev/), configured in `release-plz.toml` and run by `.github/workflows/release-plz.yml` on every push to `master`. The release pull request is opened by a GitHub App, and crates publish through crates.io trusted publishing with no stored registry token (see [Maintainer setup](#maintainer-setup)).
 
 1. **A change merges.** Pull requests are squash-merged, so each Conventional Commit title on `master` is one changelog entry.
 2. **The release pull request opens or updates.** The `release-pr` job bumps the versions the commits call for, writes each crate's `CHANGELOG.md` with the rules in `cliff.toml`, and opens or updates one pull request titled `chore(release): release`, labelled `release`. It also runs cargo-semver-checks against each crate's last published version: an incompatible API change it finds forces a breaking version bump, and the pull request body reports it.
-3. **CI runs on it.** The `release-pr` job opens the pull request with the `RELEASE_PLZ_TOKEN` secret rather than the default `GITHUB_TOKEN`, because GitHub starts no `pull_request` workflow for a pull request the default token opens. CI runs the light and release [tiers](#ci-tiers) on it after every update.
+3. **CI runs on it.** The `release-pr` job opens the pull request as a GitHub App rather than with the default `GITHUB_TOKEN`, because GitHub starts no `pull_request` workflow for a pull request the default token opens. CI runs the light and release [tiers](#ci-tiers) on it after every update.
 4. **A maintainer freezes, reviews and merges it.** When `master` is ready to freeze for the release, the maintainer approves the waiting `freeze` job ("Review deployments" on the CI run), and the freeze tier runs. `ci-success` stays pending until it has passed, so the pull request cannot merge before. A later update to the release pull request, or an edit of its title or body, cancels the run, and the new run asks for approval again: approve only once the pull request has stopped changing.
 5. **The crates publish.** On the merge commit, the `release` job gets a short-lived crates.io token through [trusted publishing](https://crates.io/docs/trusted-publishing), publishes every crate whose new version is not on crates.io yet, then creates a `<crate>-v<version>` tag and a GitHub release for each. On any other push it publishes nothing (`release_always = false`).
 
@@ -173,13 +173,14 @@ Releases are automated by [release-plz](https://release-plz.dev/), configured in
 
 ### Maintainer setup
 
-Releases need two environments and one environment secret:
+Releases need a GitHub App, two environments, one environment secret and one variable:
 
-- **`release-freeze`** environment, with the maintainers as required reviewers. CI's `freeze` job waits for its approval. If the environment does not exist, GitHub creates it on first use with no protection, and the freeze tier runs without anyone's approval. Two settings matter:
-  - Leave **Prevent self-review** off while one maintainer both owns the token below and approves. Their own token triggers the run.
+- **`release-freeze`** environment, with the maintainers as required reviewers. CI's `freeze` job waits for its approval. If the environment does not exist, GitHub creates it on first use with no protection, and the freeze tier runs without anyone's approval. One setting matters:
   - Leave **Deployment branches and tags** at "No restriction". A pull request run's ref is `refs/pull/<n>/merge`, which a branch policy rejects.
 - **`release-pr`** environment, with **Deployment branches and tags** set to the `master` branch only and no required reviewers. The `release-pr` job runs in it, so only a run on `master` can read its secret.
-- **`RELEASE_PLZ_TOKEN`**, a secret of the `release-pr` environment, not of the repository: a fine-grained personal access token of a maintainer, for this repository only, with **Contents** and **Pull requests** read and write. The `release-pr` job pushes the release branch and opens the pull request with it, and fails at its first step while the secret is unset. The release pull request is authored by the token's owner, so that maintainer cannot approve it as a review; the ruleset requires no approving review. When the token expires, the `release-pr` job fails until the secret is replaced. If the job fails to update the release branch after a merge that changed `.github/workflows/`, the token also needs **Workflows** read and write.
+- **The release app**, a GitHub App installed on this repository only, with **Contents** and **Pull requests** read and write. The `release-pr` job pushes the release branch and opens the pull request as the app. If the job fails to update the release branch after a merge that changed `.github/workflows/`, the app also needs **Workflows** read and write.
+- **`RELEASE_APP_PRIVATE_KEY`**, the app's private key, a secret of the `release-pr` environment, not of the repository.
+- **`RELEASE_APP_CLIENT_ID`**, the app's client ID, a repository variable. The `release-pr` job is skipped while it is unset.
 
 ### Versions
 
