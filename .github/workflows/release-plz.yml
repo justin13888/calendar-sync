@@ -3,10 +3,10 @@ name: release-plz
 # Release flow (CONTRIBUTING.md): every push to master opens or updates the release pull request;
 # merging that pull request publishes the crates it bumps. Configuration is in release-plz.toml.
 #
-# The release pull request is opened with RELEASE_PLZ_TOKEN, a secret of the `release-pr`
-# environment holding a maintainer's fine-grained personal access token: a pull request opened
-# with the default GITHUB_TOKEN starts no `pull_request` workflow, so ci.yml would never run on it. Crates are published through crates.io
-# trusted publishing, with no stored registry token.
+# The release pull request is opened by a GitHub App, whose key is a secret of the `release-pr`
+# environment: a pull request opened with the default GITHUB_TOKEN starts no `pull_request`
+# workflow, so ci.yml would never run on it. Crates are published through crates.io trusted
+# publishing, with no stored registry token.
 
 on:
   push:
@@ -91,13 +91,13 @@ jobs:
   # the commits since the last release call for.
   release-pr:
     name: release-pr
-    if: github.repository == 'justin13888/calendar-sync'
+    if: github.repository == 'justin13888/calendar-sync' && vars.RELEASE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
-    # RELEASE_PLZ_TOKEN is a secret of this environment, not of the repository, and the
+    # RELEASE_APP_PRIVATE_KEY is a secret of this environment, not of the repository, and the
     # environment deploys only from `master` (CONTRIBUTING.md, "Maintainer setup"). A workflow on
-    # any other branch cannot read the token.
+    # any other branch cannot read the key.
     environment: release-pr
-    # The release branch is pushed and the pull request opened with RELEASE_PLZ_TOKEN, so the
+    # The release branch is pushed and the pull request opened with the app's token, so the
     # default token only reads.
     permissions:
       contents: read
@@ -105,16 +105,14 @@ jobs:
       group: release-plz-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      # With the secret unset, release-plz would fail later with a less useful error.
-      # CONTRIBUTING.md, "Maintainer setup", lists the permissions the token needs.
-      - name: Require RELEASE_PLZ_TOKEN
-        env:
-          RELEASE_PLZ_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-        run: |
-          if [ -z "$RELEASE_PLZ_TOKEN" ]; then
-            echo "::error::The RELEASE_PLZ_TOKEN secret is not set (CONTRIBUTING.md, \"Maintainer setup\")"
-            exit 1
-          fi
+      - name: Get a token for the release app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -131,8 +129,8 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      # Opened with the PAT, the pull request triggers ci.yml's `pull_request` run like any other.
+      # Opened by the app, the pull request triggers ci.yml's `pull_request` run like any other.
       - name: Open or update the release pull request
         env:
-          GIT_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          GIT_TOKEN: ${{ steps.app.outputs.token }}
         run: release-plz release-pr
